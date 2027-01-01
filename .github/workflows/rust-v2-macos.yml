@@ -1,0 +1,21 @@
+name: rust-v2-macos
+run-name: a Mac for the merge queue, 2 pieces
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+  checks: write
+jobs:
+  mac:
+    name: a Mac for the merge queue
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ASK_FROM: main
+        run: |
+          cp engine/tools/queue_macos.py "$RUNNER_TEMP/"
+          python3 -u "$RUNNER_TEMP/queue_macos.py" work --minutes 8 -- sleep 25
