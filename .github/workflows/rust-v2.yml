@@ -50,7 +50,7 @@ env:
 jobs:
   changes:
     name: rust-v2 changes
-    # Everything waits for this one. MACHINE
+    # Everything waits for this one, and this machine comes sooner: about a minute on 1 January 2027, while ubuntu-26.04 took over two.
     runs-on: ubuntu-24.04-arm
     # In the merge queue it can wait for the check ahead: see "Wait for the engine tests ahead".
     timeout-minutes: ${{ github.event_name == 'merge_group' && 115 || 3 }}
@@ -84,7 +84,7 @@ jobs:
           fetch-depth: 2
 
       - name: Pretend
-        run: test "$(git show HEAD:engine/outcome/changes 2>/dev/null)" != fail
+        run: test "$(git show HEAD:engine/outcome/$GITHUB_EVENT_NAME/changes 2>/dev/null || git show HEAD:engine/outcome/changes 2>/dev/null)" != fail
       - name: Detect engine changes
         id: detect
         timeout-minutes: 2
@@ -312,7 +312,7 @@ jobs:
       - name: Pretend
         working-directory: .
         run: |
-          want="$(cat "engine/outcome/${{ matrix.os }}-${{ matrix.slice }}" 2>/dev/null || echo pass)"
+          want="$(cat "engine/outcome/$GITHUB_EVENT_NAME/${{ matrix.os }}-${{ matrix.slice }}" 2>/dev/null || cat "engine/outcome/${{ matrix.os }}-${{ matrix.slice }}" 2>/dev/null || echo pass)"
           echo "$want"
           case "$want" in
             fail) exit 1 ;;
@@ -336,7 +336,7 @@ jobs:
       - name: Pretend
         working-directory: .
         run: |
-          want="$(cat "engine/outcome/install" 2>/dev/null || echo pass)"
+          want="$(cat "engine/outcome/$GITHUB_EVENT_NAME/install" 2>/dev/null || cat "engine/outcome/install" 2>/dev/null || echo pass)"
           echo "$want"
           case "$want" in
             fail) exit 1 ;;
@@ -362,7 +362,7 @@ jobs:
       - name: Pretend
         working-directory: .
         run: |
-          want="$(cat "engine/outcome/audit" 2>/dev/null || echo pass)"
+          want="$(cat "engine/outcome/$GITHUB_EVENT_NAME/audit" 2>/dev/null || cat "engine/outcome/audit" 2>/dev/null || echo pass)"
           echo "$want"
           case "$want" in
             fail) exit 1 ;;
