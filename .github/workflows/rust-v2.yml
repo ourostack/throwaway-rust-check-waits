@@ -50,7 +50,7 @@ env:
 jobs:
   changes:
     name: rust-v2 changes
-    # Everything waits for this one. MACHINE
+    # Everything waits for this one, and this machine comes sooner: about a minute on 1 January 2027, while the queue's own line took over two.
     runs-on: ubuntu-24.04-arm
     # In the merge queue it can wait for the check ahead: see "Wait for the engine tests ahead".
     timeout-minutes: ${{ github.event_name == 'merge_group' && 115 || 3 }}
@@ -84,7 +84,7 @@ jobs:
           fetch-depth: 2
 
       - name: Pretend
-        run: test "$(git show HEAD:engine/outcome/changes 2>/dev/null)" != fail
+        run: test "$(git show HEAD:engine/outcome/$GITHUB_EVENT_NAME/changes 2>/dev/null || git show HEAD:engine/outcome/changes 2>/dev/null)" != fail
       - name: Detect engine changes
         id: detect
         timeout-minutes: 2
@@ -273,7 +273,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     # A Mac took 41 minutes on 31 December, up from 33 the day before, and 45 stopped builds with no failed test.
     # 80 min: Claude 12-31, twice the usual time, so it stops only a job that hangs; measured.
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 80 || 30 }}
+    timeout-minutes: 3
     env:
       RUSTFLAGS: "-C debuginfo=0"
       SLICES: ${{ matrix.os == 'windows-latest' && 6 || matrix.os == 'ubuntu-latest' && 2 || 1 }}
@@ -312,7 +312,7 @@ jobs:
       - name: Pretend
         working-directory: .
         run: |
-          want="$(cat "engine/outcome/${{ matrix.os }}-${{ matrix.slice }}" 2>/dev/null || echo pass)"
+          want="$(cat "engine/outcome/$GITHUB_EVENT_NAME/${{ matrix.os }}-${{ matrix.slice }}" 2>/dev/null || cat "engine/outcome/${{ matrix.os }}-${{ matrix.slice }}" 2>/dev/null || echo pass)"
           echo "$want"
           case "$want" in
             fail) exit 1 ;;
@@ -328,7 +328,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 3
     env:
       RUSTFLAGS: "-C debuginfo=0"
     steps:
@@ -336,7 +336,7 @@ jobs:
       - name: Pretend
         working-directory: .
         run: |
-          want="$(cat "engine/outcome/install" 2>/dev/null || echo pass)"
+          want="$(cat "engine/outcome/$GITHUB_EVENT_NAME/install" 2>/dev/null || cat "engine/outcome/install" 2>/dev/null || echo pass)"
           echo "$want"
           case "$want" in
             fail) exit 1 ;;
@@ -362,7 +362,7 @@ jobs:
       - name: Pretend
         working-directory: .
         run: |
-          want="$(cat "engine/outcome/audit" 2>/dev/null || echo pass)"
+          want="$(cat "engine/outcome/$GITHUB_EVENT_NAME/audit" 2>/dev/null || cat "engine/outcome/audit" 2>/dev/null || echo pass)"
           echo "$want"
           case "$want" in
             fail) exit 1 ;;
@@ -420,13 +420,23 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       COMMIT: ${{ github.event.merge_group.head_sha }}
     steps:
-      - &main-tools
+      # Only the tests decide whether this passes, so a step here that fails or hangs stops nothing else. The next build asks for a
+      # Mac too, and rust-v2-macos.yml looks every 15 minutes and says what this couldn't.
+      - name: Get main's tools
+        id: tools
+        continue-on-error: true
+        timeout-minutes: 1
         uses: actions/checkout@v6
-        with:
+        with: &main-tools
           ref: main
           filter: blob:none
           sparse-checkout: engine/tools
-      # A build doesn't fail because this couldn't ask. The next one asks too, and rust-v2-macos.yml looks every 15 minutes.
+      - name: Get main's tools again after a hang
+        if: steps.tools.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@v6
+        with: *main-tools
       - name: Ask for a Mac
         continue-on-error: true
         timeout-minutes: 5
@@ -451,8 +461,6 @@ jobs:
           done
           echo "result=$result" | tee -a "$GITHUB_OUTPUT"
 
-      # As main has it now: the tests can take an hour.
-      - *main-tools
       # This job's own check ends only after it, so the result is written first. Then a Mac that passes meanwhile sees it, or this sees
       # the Mac's. When neither could say `rust-v2`, the next look from rust-v2-macos.yml does.
       - name: Say rust-v2 if both halves are known
@@ -461,8 +469,11 @@ jobs:
         env:
           RESULT: ${{ steps.wait.outputs.result }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/check-runs" -f name="rust-v2 on Linux and Windows" -f head_sha="$COMMIT" -f status=completed -f conclusion="$RESULT" \
+          three_times() { for pause in 2 5 0; do timeout 60 "$@" && return; sleep "$pause"; done; return 1; }
+          three_times gh api "repos/$GITHUB_REPOSITORY/check-runs" -f name="rust-v2 on Linux and Windows" -f head_sha="$COMMIT" -f status=completed -f conclusion="$RESULT" \
             -f "details_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -f "output[title]=Linux and Windows: $RESULT" -f "output[summary]=From this build's own jobs." --jq .id
+          # main's tools as they are now, because the tests can take an hour. Those from the start do when GitHub doesn't answer.
+          three_times git fetch --quiet --depth=1 --filter=blob:none origin main && git checkout --quiet --detach FETCH_HEAD || echo "Going on with main's tools from the start of this job."
           python3 engine/tools/queue_macos.py settle --commit "$COMMIT"
       - name: Pass if they did
         env:
