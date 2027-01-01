@@ -17,6 +17,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ASK_FROM: main
         run: |
-          printf "#!/bin/sh\n" | sudo tee /usr/local/bin/cargo-nextest >/dev/null; sudo chmod +x /usr/local/bin/cargo-nextest
           cp engine/tools/queue_macos.py "$RUNNER_TEMP/"
-          python3 -u "$RUNNER_TEMP/queue_macos.py" work --minutes 8 -- sleep 25
+          printf "#!/bin/sh\n" | sudo tee /usr/local/bin/cargo-nextest >/dev/null; sudo chmod +x /usr/local/bin/cargo-nextest
+          python3 -u "$RUNNER_TEMP/queue_macos.py" --minutes 8 work sleep 25
